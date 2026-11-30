@@ -1,52 +1,61 @@
 package rs.ftn.aplikacija.controller;
 
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.stereotype.Controller;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import rs.ftn.aplikacija.dto.GoalDto;
-import rs.ftn.aplikacija.dto.TransakcijaDto;
-import rs.ftn.aplikacija.entity.klase.Goal;
-import rs.ftn.aplikacija.entity.klase.Transakcija;
+import rs.ftn.aplikacija.security.TrenutniKorisnik;
 import rs.ftn.aplikacija.service.GoalService;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.util.List;
 
-@Controller
-@RequestMapping("/api/ciljstednje")
+/**
+ * Ciljevi stednje (2.5). Uplata na cilj = obicna transakcija (PRIHOD) na stedni novcanik
+ * ili transfer (POST /api/transakcije/transfer) sa drugog novcanika na stedni.
+ */
+@RestController
+@RequestMapping("/api/ciljevi")
 public class GoalController {
 
     private final GoalService goalService;
+
     public GoalController(GoalService goalService) {
         this.goalService = goalService;
     }
 
-    @PostMapping("/dodaj")
-    public ResponseEntity<?> dodajGoal(@RequestBody GoalDto goalDto) {
-        Goal cilj=goalService.dodajGoal(goalDto.getNaziv(),goalDto.getIznos(),goalDto.getKrajnjiCilj(),goalDto.getNovcanikId());
-
-        if(cilj==null){
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.ok(cilj);
+    @GetMapping
+    public List<GoalDto> lista(@AuthenticationPrincipal TrenutniKorisnik korisnik) {
+        return goalService.lista(korisnik.id());
     }
 
-    @PutMapping("{id1}/{id2}/azuriraj")
-    public ResponseEntity<String> azurirajGoal(@RequestBody TransakcijaDto transakcija, @PathVariable Long id1,@PathVariable Long id2) {
-       try {
-           goalService.azurirajGoal(id1,id2,transakcija);
-           return ResponseEntity.ok("Azuriranje goal klase je uspelo!");
-       }catch (RuntimeException ex){
-           return ResponseEntity.badRequest().body(ex.getMessage());
-       }
+    @GetMapping("/{id}")
+    public GoalDto jedan(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id) {
+        return goalService.jedan(id, korisnik.id());
     }
 
-    @GetMapping("/get/{id}")
-    public ResponseEntity<Goal> getGoal(@PathVariable Long id){
-        Goal g=goalService.getGoal(id);
-        return ResponseEntity.ok(g);
+    /** Podaci za grafik napretka. */
+    @GetMapping("/{id}/napredak")
+    public GoalDto.Napredak napredak(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id) {
+        return goalService.napredak(id, korisnik.id());
     }
 
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public GoalDto kreiraj(@AuthenticationPrincipal TrenutniKorisnik korisnik,
+                           @Valid @RequestBody GoalDto.Zahtev zahtev) {
+        return goalService.kreiraj(korisnik.id(), zahtev);
+    }
 
+    @PutMapping("/{id}")
+    public GoalDto izmeni(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id,
+                          @Valid @RequestBody GoalDto.IzmenaZahtev zahtev) {
+        return goalService.izmeni(id, korisnik.id(), zahtev);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void obrisi(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id) {
+        goalService.obrisi(id, korisnik.id());
+    }
 }

@@ -1,284 +1,301 @@
 package rs.ftn.aplikacija.service;
 
-import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.ResponseEntity;
-import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import rs.ftn.aplikacija.dto.StranicaDto;
 import rs.ftn.aplikacija.dto.TransakcijaDto;
+import rs.ftn.aplikacija.dto.TransakcijaFilter;
 import rs.ftn.aplikacija.entity.klase.Kategorija;
 import rs.ftn.aplikacija.entity.klase.Novcanik;
 import rs.ftn.aplikacija.entity.klase.Transakcija;
 import rs.ftn.aplikacija.entity.klase.enums.Tip;
 import rs.ftn.aplikacija.entity.klase.enums.Ucestalost;
-import rs.ftn.aplikacija.repository.KategorijaRepository;
+import rs.ftn.aplikacija.exception.ApiException;
 import rs.ftn.aplikacija.repository.TransakcijaRepository;
-import rs.ftn.aplikacija.entity.klase.Transfer;
-
+import rs.ftn.aplikacija.repository.TransakcijaSpecifikacije;
+import rs.ftn.aplikacija.util.DtoMapper;
+import rs.ftn.aplikacija.util.Novac;
 
 import java.math.BigDecimal;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
+@Transactional(readOnly = true)
 public class TransakcijaService {
 
+    private static final int MAX_VELICINA_STRANICE = 100;
+
     private final TransakcijaRepository transakcijaRepository;
-    @Autowired
-    private NovcanikService novcanikService;
-    @Autowired
-    private ValutaService valutaService;
-    @Autowired
-    private KategorijaRepository kategorijaRepository;
+    private final NovcanikService novcanikService;
+    private final KategorijaService kategorijaService;
 
-    public TransakcijaService(TransakcijaRepository transakcijaRepository) {
+    public TransakcijaService(TransakcijaRepository transakcijaRepository, NovcanikService novcanikService,
+                              KategorijaService kategorijaService) {
         this.transakcijaRepository = transakcijaRepository;
+        this.novcanikService = novcanikService;
+        this.kategorijaService = kategorijaService;
     }
 
+    // ---------------- pregled (2.2, 3.4) ----------------
 
-    public Transakcija save(Transakcija transakcija){
-        return transakcijaRepository.save(transakcija);
+    /** Filtriranje + sortiranje (po datumu ili iznosu) + paginacija. */
+    public StranicaDto<TransakcijaDto> pretrazi(TransakcijaFilter f, int stranica, int velicina,
+                                                String sortiraj, String smer) {
+        f.primeniPeriod();
+        Sort.Direction pravac = "asc".equalsIgnoreCase(smer) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        String polje = "iznos".equalsIgnoreCase(sortiraj) ? "iznos" : "datumTransakcije";
+        Sort sort = Sort.by(pravac, polje).and(Sort.by(pravac, "datumKreiranja")).and(Sort.by(pravac, "id"));
+        Pageable pageable = PageRequest.of(Math.max(stranica, 0),
+                Math.min(Math.max(velicina, 1), MAX_VELICINA_STRANICE), sort);
+        return StranicaDto.od(transakcijaRepository
+                .findAll(TransakcijaSpecifikacije.filter(f), pageable)
+                .map(DtoMapper::transakcija));
     }
 
-    public Transakcija update(Transakcija transakcija){
-        return transakcijaRepository.save(transakcija);
+    /** Sve transakcije koje zadovoljavaju filter (za statistiku). */
+    public List<Transakcija> sveFiltrirane(TransakcijaFilter f) {
+        f.primeniPeriod();
+        return transakcijaRepository.findAll(TransakcijaSpecifikacije.filter(f));
     }
 
-    //trebamo da trazimo po listi novcanika
-    //pregled svih transakcija
-    public List<Transakcija> getTransakcije(Long novcanikId){
-        return transakcijaRepository.findByNovcanikId(novcanikId);
+    public TransakcijaDto jedna(Long id, Long korisnikId) {
+        return DtoMapper.transakcija(pronadjiMoju(id, korisnikId));
     }
 
-    //pregled jedne transakcije
-    /*public List<Transakcija> getTransakciju(Long novcanikId){
-        return transakcijaRepository.findById(novcanikId);
-    }*/
-    public void deleteTransakcija(Transakcija transakcija){
-        transakcijaRepository.delete(transakcija);
+    public List<TransakcijaDto> ponavljajuce(Long korisnikId) {
+        return transakcijaRepository.findByKorisnikIdAndPonavljajucaTrueOrderByDatumTransakcijeDesc(korisnikId)
+                .stream().map(DtoMapper::transakcija).toList();
     }
 
-    //definisanje ponavljajuce transakcije
-    //stavimo i na kom nivou ucestalosti (NEDELJNA,MESECNA,GODISNJA)
-    public Boolean ponavljajuca(Long transakcijaId, Ucestalost ucestalost){
-        Transakcija transakcija=transakcijaRepository.findById(transakcijaId).orElse(null);
-        if(transakcija==null)
-            return false;
+    // ---------------- kreiranje i izmena (2.2, 2.3) ----------------
 
-        transakcija.setPonavljajuca(true);
-        transakcija.setUcestalost(ucestalost);
-        //potrebno je uvek cuvati kako bi se zabelezilo u bazi
-        transakcijaRepository.save(transakcija);
-        return true;
-    }
-
-    //iskljucivanje ponavljajuce transakicje
-    public Boolean iskljuciPonavljajuca(Long transakcijaId){
-        Transakcija transakcija=transakcijaRepository.findById(transakcijaId).orElse(null);
-        if(transakcija==null)
-            return false;
-
-        transakcija.setPonavljajuca(false);
-        transakcijaRepository.save(transakcija);
-        return true;
-    }
-
-    //Automatsko generisanje transakcije u zadatom intervalu
-    @Scheduled(cron="0 0 0 * * *")
-    public void generisiTransakcija(){
-        //prodji kroz listu tranbsakcija,ali samo pojnavljajucih
-        List<Transakcija> transakcije = transakcijaRepository.findByPonavljajucaTrue();
-
-        for(Transakcija t: transakcije){
-            LocalDate danas= LocalDate.now();
-
-            //ako imamo neke
-            boolean trebaGenerisati = false;
-
-            switch(t.getUcestalost()){
-                case NEDELJNA:
-                    trebaGenerisati = t.getDatumTransakcije().plusWeeks(1).isBefore(danas) || t.getDatumTransakcije().plusWeeks(1).isEqual(danas);
-                    break;
-                case MESECNA:
-                    trebaGenerisati=t.getDatumTransakcije().plusMonths(1).isBefore(danas) || t.getDatumTransakcije().plusMonths(1).isEqual(danas);
-                    break;
-                case GODISNJA:
-                    trebaGenerisati=t.getDatumTransakcije().plusYears(1).isEqual(danas) || t.getDatumTransakcije().plusYears(1).isEqual(danas);
-                    break;
-            }
-            if(trebaGenerisati){
-             Transakcija nova=new Transakcija();
-             nova.setDatumTransakcije(danas);
-             transakcijaRepository.save(nova);
-            }
-
-        }
-    }
-    //obezbedjujemo da se izvrsava u okviru jedne transakcije
     @Transactional
-    public void transferIzmedjuNovcanika(Long izNovcanika, Long uNovcanik, BigDecimal iznos){
-        Novcanik iz=novcanikService.getById(izNovcanika);
-        Novcanik u=novcanikService.getById(uNovcanik);
+    public TransakcijaDto kreiraj(Long korisnikId, TransakcijaDto.Zahtev z) {
+        proveriPrihodIliTrosak(z.tip());
+        Novcanik novcanik = aktivanNovcanik(z.novcanikId(), korisnikId);
+        Kategorija kategorija = kategorijaZaTip(z.kategorijaId(), z.tip(), korisnikId);
 
-        if (iz == null || u == null) {
-            throw new RuntimeException("Jedan od novčanika ne postoji");
+        Transakcija t = new Transakcija();
+        t.setNaziv(z.naziv().trim());
+        t.setIznos(Novac.zaokruzi(z.iznos()));
+        t.setTip(z.tip());
+        t.setKategorija(kategorija);
+        t.setNovcanik(novcanik);
+        t.setKorisnik(novcanik.getKorisnik());
+        t.setDatumTransakcije(z.datumTransakcije() != null ? z.datumTransakcije() : LocalDate.now());
+        t.setDatumKreiranja(LocalDateTime.now());
+        podesiPonavljanje(t, z.ponavljajuca(), z.ucestalost());
+
+        primeniEfekat(t, 1);
+        transakcijaRepository.save(t);
+        // ako je datum u proslosti, odmah se generisu propustena ponavljanja
+        generisiZaSablon(t, LocalDate.now());
+        return DtoMapper.transakcija(t);
+    }
+
+    /** Transfer izmedju novcanika sa konverzijom valuta (npr. 1 EUR -> 117.20 RSD). */
+    @Transactional
+    public TransakcijaDto transfer(Long korisnikId, TransakcijaDto.TransferZahtev z) {
+        if (z.izNovcanikId().equals(z.uNovcanikId())) {
+            throw ApiException.losZahtev("Izvorni i ciljni novcanik moraju biti razliciti");
         }
-        if(iz.getTrenutnoStanje().compareTo(iznos)<0){
-            throw new RuntimeException("Nema dovoljno sredstava");
+        Novcanik iz = aktivanNovcanik(z.izNovcanikId(), korisnikId);
+        Novcanik u = aktivanNovcanik(z.uNovcanikId(), korisnikId);
+        BigDecimal iznos = Novac.zaokruzi(z.iznos());
+
+        Transakcija t = new Transakcija();
+        t.setNaziv(z.naziv() != null && !z.naziv().isBlank()
+                ? z.naziv().trim() : "Transfer: " + iz.getNaziv() + " -> " + u.getNaziv());
+        t.setIznos(iznos);
+        t.setTip(Tip.TRANSFER);
+        t.setNovcanik(iz);
+        t.setCiljniNovcanik(u);
+        t.setKonvertovaniIznos(Novac.konvertuj(iznos, iz.getValuta(), u.getValuta()));
+        t.setKorisnik(iz.getKorisnik());
+        t.setDatumTransakcije(z.datumTransakcije() != null ? z.datumTransakcije() : LocalDate.now());
+        t.setDatumKreiranja(LocalDateTime.now());
+        podesiPonavljanje(t, z.ponavljajuca(), z.ucestalost());
+
+        primeniEfekat(t, 1);
+        transakcijaRepository.save(t);
+        generisiZaSablon(t, LocalDate.now());
+        return DtoMapper.transakcija(t);
+    }
+
+    /**
+     * Izmena prihoda/troska: ponisti se stari uticaj na stanje i primeni novi.
+     * Ponavljanje se menja preko PUT /api/transakcije/{id}/ponavljanje.
+     */
+    @Transactional
+    public TransakcijaDto izmeni(Long id, Long korisnikId, TransakcijaDto.Zahtev z) {
+        Transakcija t = pronadjiMoju(id, korisnikId);
+        if (t.jeTransfer()) {
+            throw ApiException.losZahtev("Transfer se ne moze menjati - obrisite ga i napravite novi");
         }
-
-        iz.setTrenutnoStanje(iz.getTrenutnoStanje().subtract(iznos));
-        novcanikService.save(iz);
-
-        BigDecimal iznosPrimaoca;
-        if(iz.getValuta().equals(u.getValuta())){
-            iznosPrimaoca=iznos;
-        }else{
-            iznosPrimaoca = valutaService.konvertuj(iz.getValuta().getNaziv(),u.getValuta().getNaziv(),iznos);
+        if (t.getNovcanik().isArhiviran()) {
+            throw ApiException.losZahtev("Transakcija pripada arhiviranom novcaniku");
         }
+        proveriPrihodIliTrosak(z.tip());
+        Novcanik novcanik = aktivanNovcanik(z.novcanikId(), korisnikId);
+        Kategorija kategorija = kategorijaZaTip(z.kategorijaId(), z.tip(), korisnikId);
 
-        u.setTrenutnoStanje(u.getTrenutnoStanje().add(iznosPrimaoca));
-        novcanikService.save(u);
-
-        Transakcija t1=new Transakcija();
-        t1.setNaziv("Transfer");
-        t1.setNovcanik(iz);
-        t1.setIznos(iznos);
-        t1.setTip(Tip.TROSAK);
-        transakcijaRepository.save(t1);
-
-        Transakcija t2=new Transakcija();
-        t2.setNaziv("Transfer");
-        t2.setNovcanik(u);
-        t2.setIznos(iznosPrimaoca);
-        t2.setTip(Tip.PRIHOD);
-        transakcijaRepository.save(t2);
-    }
-
-    //dodavanje transakcije
-   public Transakcija dodajTransakcije(TransakcijaDto transakcija,Long novcanikID){
-        //prvo nadjemo novcanik kome pripada tarnsakcija
-        Novcanik novcanik=novcanikService.getById(novcanikID);
-        if(novcanik==null){
-          throw new RuntimeException("Novcanik nije pronadjenn");
+        primeniEfekat(t, -1);
+        t.setNaziv(z.naziv().trim());
+        t.setIznos(Novac.zaokruzi(z.iznos()));
+        t.setTip(z.tip());
+        t.setKategorija(kategorija);
+        t.setNovcanik(novcanik);
+        if (z.datumTransakcije() != null) {
+            t.setDatumTransakcije(z.datumTransakcije());
         }
+        primeniEfekat(t, 1);
+        return DtoMapper.transakcija(t);
+    }
 
-       Kategorija kategorija = kategorijaRepository.findById(transakcija.getKategorijaId())
-               .orElseThrow(() -> new RuntimeException("Kategorija ne postoji"));
+    @Transactional
+    public void obrisi(Long id, Long korisnikId) {
+        Transakcija t = pronadjiMoju(id, korisnikId);
+        primeniEfekat(t, -1);
+        transakcijaRepository.odvojiOdIzvorne(t.getId());
+        transakcijaRepository.delete(t);
+    }
 
-       //cuvamo transakciju
-        Transakcija sacuvana=new Transakcija();
-        //Novcanik n=novcanikService.getById(transakcija.getNovcanikId());
-        sacuvana.setNovcanik(novcanik);
-        sacuvana.setKorisnik(novcanik.getKorisnik());
-        sacuvana.setIznos(transakcija.getIznos());
-        sacuvana.setTip(transakcija.getTip());
-        sacuvana.setPonavljajuca(transakcija.isPonavljajuca());
-        sacuvana.setDatumTransakcije(transakcija.getDatum());
-        sacuvana.setNaziv(transakcija.getNaziv());
-        sacuvana.setKategorije(kategorija);
-
-       //System.out.println("Pre update-a: " + novcanik.getTrenutnoStanje());
-        if(sacuvana.getTip()== Tip.PRIHOD){
-            novcanik.setTrenutnoStanje(novcanik.getTrenutnoStanje().add(sacuvana.getIznos()));
-        }else if(sacuvana.getTip()==Tip.TROSAK) {
-            novcanik.setTrenutnoStanje(novcanik.getTrenutnoStanje().subtract(sacuvana.getIznos()));
+    /** Ukljucivanje/iskljucivanje ponavljajuce transakcije (2.3). */
+    @Transactional
+    public TransakcijaDto postaviPonavljanje(Long id, Long korisnikId, TransakcijaDto.PonavljanjeZahtev z) {
+        Transakcija t = pronadjiMoju(id, korisnikId);
+        if (!t.isPonavljajuca()) {
+            throw ApiException.losZahtev("Transakcija nije definisana kao ponavljajuca");
         }
-
-       // System.out.println("Tip transakcije: " + sacuvana.getTip());
-
-        //update novcanik
-       transakcijaRepository.save(sacuvana);
-        novcanikService.save(novcanik);
-        return  sacuvana;
+        if (z.ucestalost() != null) {
+            t.setUcestalost(z.ucestalost());
         }
-
-
-    //za pregled transakcije, po danu
-    public List<Object[]> pregledDnevnihTransakcija(Long korisnikId){
-        return transakcijaRepository.getDnevniPrikaz(korisnikId);
-    }
-    public List<Object[]> pregledNedeljnihTransakcija(Long korisnikId){
-        return transakcijaRepository.getNedeljniPrikaz(korisnikId);
-    }
-    public List<Object[]> pregledMesecnikTransakcija(Long korisnikId){
-        return transakcijaRepository.getNedeljniPrikaz(korisnikId);
-    }
-    public List<Object[]> pregledGodisnjihTransakcija(Long korisnikId){
-        return transakcijaRepository.getNedeljniPrikaz(korisnikId);
-    }
-
-    public List<Transakcija> findTopTroskovi(LocalDate odDatuma,LocalDate doDatuma){
-        Pageable top= PageRequest.of(0, 10);
-        return transakcijaRepository.findTopTroskovi(odDatuma,doDatuma,top);
+        if (z.aktivno() && !t.isPonavljanjeAktivno()) {
+            // pri ponovnom ukljucivanju ne generisemo propustene termine dok je bilo iskljuceno
+            LocalDate danas = LocalDate.now();
+            LocalDate sledece = t.getSledeceIzvrsavanje() != null
+                    ? t.getSledeceIzvrsavanje() : t.getUcestalost().sledeci(t.getDatumTransakcije());
+            while (sledece.isBefore(danas)) {
+                sledece = t.getUcestalost().sledeci(sledece);
+            }
+            t.setSledeceIzvrsavanje(sledece);
+        }
+        t.setPonavljanjeAktivno(z.aktivno());
+        generisiZaSablon(t, LocalDate.now());
+        return DtoMapper.transakcija(t);
     }
 
+    // ---------------- automatsko generisanje (2.3) ----------------
 
-    //pregled transakcija za korisnika 2.6
-    public List<Transakcija> dnevniPrihodi(Long korisnikId, LocalDate datum) {
-        return transakcijaRepository.dnevniPregled(korisnikId, datum)
-                .stream()
-                .filter(t -> t.getTip() == Tip.PRIHOD)
-                .toList();
+    /** Poziva ga scheduler: generise sve dospele ponavljajuce transakcije. */
+    @Transactional
+    public int generisiDospele(LocalDate danas) {
+        int ukupno = 0;
+        for (Transakcija sablon : transakcijaRepository
+                .findByPonavljajucaTrueAndPonavljanjeAktivnoTrueAndSledeceIzvrsavanjeLessThanEqual(danas)) {
+            ukupno += generisiZaSablon(sablon, danas);
+        }
+        return ukupno;
     }
 
-    public List<Transakcija> dnevniTroskovi(Long korisnikId, LocalDate datum) {
-        return transakcijaRepository.dnevniPregled(korisnikId, datum)
-                .stream()
-                .filter(t -> t.getTip() == Tip.TROSAK)
-                .toList();
+    private int generisiZaSablon(Transakcija s, LocalDate danas) {
+        if (!s.isPonavljajuca() || !s.isPonavljanjeAktivno() || s.getSledeceIzvrsavanje() == null
+                || s.getNovcanik().isArhiviran()) {
+            return 0;
+        }
+        if (s.jeTransfer() && (s.getCiljniNovcanik() == null || s.getCiljniNovcanik().isArhiviran())) {
+            return 0;
+        }
+        int broj = 0;
+        while (!s.getSledeceIzvrsavanje().isAfter(danas)) {
+            Transakcija nova = new Transakcija();
+            nova.setNaziv(s.getNaziv());
+            nova.setIznos(s.getIznos());
+            nova.setTip(s.getTip());
+            nova.setKategorija(s.getKategorija());
+            nova.setNovcanik(s.getNovcanik());
+            nova.setCiljniNovcanik(s.getCiljniNovcanik());
+            nova.setKorisnik(s.getKorisnik());
+            nova.setDatumTransakcije(s.getSledeceIzvrsavanje());
+            nova.setDatumKreiranja(LocalDateTime.now());
+            nova.setIzvornaTransakcija(s);
+            if (s.jeTransfer()) {
+                // trenutni kurs u trenutku generisanja
+                nova.setKonvertovaniIznos(Novac.konvertuj(s.getIznos(),
+                        s.getNovcanik().getValuta(), s.getCiljniNovcanik().getValuta()));
+            }
+            primeniEfekat(nova, 1);
+            transakcijaRepository.save(nova);
+            s.setSledeceIzvrsavanje(s.getUcestalost().sledeci(s.getSledeceIzvrsavanje()));
+            broj++;
+        }
+        return broj;
     }
 
-    //nedeljni
-    public List<Transakcija> nedeljniPrihodi(Long korisnikId, LocalDate start, LocalDate end) {
-        return transakcijaRepository.nedeljniPregled(korisnikId, start, end)
-                .stream()
-                .filter(t -> t.getTip() == Tip.PRIHOD)
-                .toList();
+    // ---------------- pomocne metode ----------------
+
+    public Transakcija pronadjiMoju(Long id, Long korisnikId) {
+        return transakcijaRepository.findByIdAndKorisnikId(id, korisnikId)
+                .orElseThrow(() -> ApiException.nijePronadjeno("Transakcija ne postoji"));
     }
 
-    public List<Transakcija> nedeljniTroskovi(Long korisnikId, LocalDate start, LocalDate end) {
-        return transakcijaRepository.nedeljniPregled(korisnikId, start, end)
-                .stream()
-                .filter(t -> t.getTip() == Tip.TROSAK)
-                .toList();
+    /** znak = 1 primenjuje transakciju na stanje novcanika, znak = -1 ponistava je. */
+    private void primeniEfekat(Transakcija t, int znak) {
+        BigDecimal z = BigDecimal.valueOf(znak);
+        switch (t.getTip()) {
+            case PRIHOD -> t.getNovcanik().promeniStanje(t.getIznos().multiply(z));
+            case TROSAK -> t.getNovcanik().promeniStanje(t.getIznos().multiply(z).negate());
+            case TRANSFER -> {
+                t.getNovcanik().promeniStanje(t.getIznos().multiply(z).negate());
+                if (t.getCiljniNovcanik() != null) {
+                    t.getCiljniNovcanik().promeniStanje(t.getKonvertovaniIznos().multiply(z));
+                }
+            }
+        }
     }
 
-    //mesecni pregled
-    public List<Transakcija> mesecniPrihodi(Long korisnikId, LocalDate start, LocalDate end) {
-        return transakcijaRepository.mesecniPregled(korisnikId, start, end)
-                .stream()
-                .filter(t -> t.getTip() == Tip.PRIHOD)
-                .toList();
+    private void podesiPonavljanje(Transakcija t, boolean ponavljajuca, Ucestalost ucestalost) {
+        if (ponavljajuca) {
+            if (ucestalost == null) {
+                throw ApiException.losZahtev("Za ponavljajucu transakciju mora se izabrati ucestalost");
+            }
+            t.setPonavljajuca(true);
+            t.setUcestalost(ucestalost);
+            t.setPonavljanjeAktivno(true);
+            t.setSledeceIzvrsavanje(ucestalost.sledeci(t.getDatumTransakcije()));
+        } else {
+            t.setPonavljajuca(false);
+            t.setUcestalost(null);
+            t.setPonavljanjeAktivno(false);
+            t.setSledeceIzvrsavanje(null);
+        }
     }
 
-    public List<Transakcija> mesecniTroskovi(Long korisnikId, LocalDate start, LocalDate end) {
-        return transakcijaRepository.mesecniPregled(korisnikId, start, end)
-                .stream()
-                .filter(t -> t.getTip() == Tip.TROSAK)
-                .toList();
+    private Novcanik aktivanNovcanik(Long id, Long korisnikId) {
+        Novcanik n = novcanikService.pronadjiMoj(id, korisnikId);
+        if (n.isArhiviran()) {
+            throw ApiException.losZahtev("Novcanik '" + n.getNaziv() + "' je arhiviran");
+        }
+        return n;
     }
 
-    //godisnji pregled
-    public List<Transakcija> godisnjiPrihodi(Long korisnikId, LocalDate start, LocalDate end) {
-        return transakcijaRepository.godisnjiPregled(korisnikId, start, end)
-                .stream()
-                .filter(t -> t.getTip() == Tip.PRIHOD)
-                .toList();
-    }
-    public List<Transakcija> godisnjiTroskovi(Long korisnikId, LocalDate start, LocalDate end) {
-        return transakcijaRepository.godisnjiPregled(korisnikId, start, end)
-                .stream()
-                .filter(t -> t.getTip() == Tip.TROSAK)
-                .toList();
+    private Kategorija kategorijaZaTip(Long kategorijaId, Tip tip, Long korisnikId) {
+        Kategorija k = kategorijaService.pronadjiMoju(kategorijaId, korisnikId);
+        if (k.getTip() != tip) {
+            throw ApiException.losZahtev("Kategorija '" + k.getNaziv() + "' je tipa " + k.getTip()
+                    + ", a transakcija tipa " + tip);
+        }
+        return k;
     }
 
-
-
-
-
+    private void proveriPrihodIliTrosak(Tip tip) {
+        if (tip == Tip.TRANSFER) {
+            throw ApiException.losZahtev("Za transfer koristite POST /api/transakcije/transfer");
+        }
+    }
 }

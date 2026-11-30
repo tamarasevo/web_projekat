@@ -1,29 +1,33 @@
 package rs.ftn.aplikacija.entity.klase;
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+/** Interna beleska administratora o korisniku (vidljiva samo administratoru). */
 @Getter
-@Entity
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
+@Entity
 public class InterneBeleske {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    private String sadrzaj ;
+    @Column(nullable = false, length = 2000)
+    private String sadrzaj;
+
+    @Column(nullable = false)
     private LocalDateTime datumKreiranja;
 
+    /** Korisnik na kog se beleska odnosi. */
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    private Korisnik korisnik;
 
-    private Long korisnikID;
-
+    /** Administrator koji je napisao belesku. */
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    private Korisnik autor;
 }

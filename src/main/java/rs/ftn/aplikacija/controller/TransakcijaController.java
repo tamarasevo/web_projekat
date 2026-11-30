@@ -1,200 +1,84 @@
 package rs.ftn.aplikacija.controller;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import rs.ftn.aplikacija.dto.KorisnikDTO;
+import rs.ftn.aplikacija.dto.StranicaDto;
 import rs.ftn.aplikacija.dto.TransakcijaDto;
-import rs.ftn.aplikacija.dto.TransferDTO;
-import rs.ftn.aplikacija.entity.klase.Korisnik;
-import rs.ftn.aplikacija.entity.klase.Novcanik;
-import rs.ftn.aplikacija.entity.klase.Transakcija;
-import rs.ftn.aplikacija.entity.klase.Transfer;
-import rs.ftn.aplikacija.entity.klase.enums.Tip;
-import rs.ftn.aplikacija.entity.klase.enums.Ucestalost;
-import rs.ftn.aplikacija.service.KorisnikService;
-import rs.ftn.aplikacija.service.NovcanikService;
+import rs.ftn.aplikacija.dto.TransakcijaFilter;
+import rs.ftn.aplikacija.security.TrenutniKorisnik;
 import rs.ftn.aplikacija.service.TransakcijaService;
-import org.springframework.security.core.Authentication;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
 
-//rest kontorler nam treba jer ce nam on vratiti podatke
-//koje cemo koristiti u frontendu
-//a kontroler bi nam vratio HTML stranicu
+/** Licne transakcije (2.2) i ponavljajuce transakcije (2.3). */
 @RestController
 @RequestMapping("/api/transakcije")
 public class TransakcijaController {
 
-    private final NovcanikService novcanikService;
     private final TransakcijaService transakcijaService;
 
-    public TransakcijaController( NovcanikService novcanikService, TransakcijaService transakcijaService) {
-        this.novcanikService = novcanikService;
+    public TransakcijaController(TransakcijaService transakcijaService) {
         this.transakcijaService = transakcijaService;
     }
-    @Autowired
-    private KorisnikService korisnikService;
 
-    //dodaj transakciju(iznos,tip,datum,kategorija)
-    @PostMapping("/dodaj")
-    public ResponseEntity<Transakcija> dodajTransakcija(@RequestBody TransakcijaDto transakcija) {
-
-        //prvo nadjemo novcanik kome pripada tarnsakcija
-
-           // transakcijaDto.setNovcanikId(novcanikId); // osiguravamo da DTO ima novcanikId
-            Transakcija sacuvana = transakcijaService.dodajTransakcije(transakcija,transakcija.getNovcanikId());
-            return ResponseEntity.ok(sacuvana);
+    /**
+     * Lista sa filterima (vidi TransakcijaFilter), sortiranjem (sortiraj=datum|iznos, smer=asc|desc)
+     * i paginacijom (stranica, velicina). Pregled po periodu: ?period=NEDELJA&datum=2025-03-12
+     */
+    @GetMapping
+    public StranicaDto<TransakcijaDto> lista(@AuthenticationPrincipal TrenutniKorisnik korisnik,
+                                             TransakcijaFilter filter,
+                                             @RequestParam(defaultValue = "0") int stranica,
+                                             @RequestParam(defaultValue = "20") int velicina,
+                                             @RequestParam(defaultValue = "datum") String sortiraj,
+                                             @RequestParam(defaultValue = "desc") String smer) {
+        filter.setKorisnikId(korisnik.id());
+        return transakcijaService.pretrazi(filter, stranica, velicina, sortiraj, smer);
     }
 
-    //dodavanje ponavljajuce transakcije
-    //ucestalost nam je zapravo zadatak interval korinsik moze
-    //birati izmedju Nedeljnog,mesecnog i godinsjeg ponavljanja
-    @PutMapping("/{transakcijaId}/ponavljajuca")
-    public ResponseEntity<Boolean> staviPonavljajucu(@PathVariable Long transakcijaId,@RequestParam Ucestalost ucestalost){
-        Boolean uspesno=transakcijaService.ponavljajuca(transakcijaId,ucestalost);
-
-        if(!uspesno){
-            return ResponseEntity.notFound().build();
-        }
-        return ResponseEntity.ok(uspesno);
+    /** Sve ponavljajuce transakcije (sabloni) korisnika. */
+    @GetMapping("/ponavljajuce")
+    public List<TransakcijaDto> ponavljajuce(@AuthenticationPrincipal TrenutniKorisnik korisnik) {
+        return transakcijaService.ponavljajuce(korisnik.id());
     }
 
-    //iskljucivanje transakcije
-    @PutMapping("/{transakcijaId}/iskljuci")
-    public ResponseEntity<Boolean> iskljuciPonavljajucu(@PathVariable Long transakcijaId){
-        Boolean uspesno=transakcijaService.iskljuciPonavljajuca(transakcijaId);
-
-        if(!uspesno){
-            return ResponseEntity.notFound().build();
-        }
-        return ResponseEntity.ok(uspesno);
+    @GetMapping("/{id}")
+    public TransakcijaDto jedna(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id) {
+        return transakcijaService.jedna(id, korisnik.id());
     }
 
-    //transfer izmedju dva novcanika
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public TransakcijaDto kreiraj(@AuthenticationPrincipal TrenutniKorisnik korisnik,
+                                  @Valid @RequestBody TransakcijaDto.Zahtev zahtev) {
+        return transakcijaService.kreiraj(korisnik.id(), zahtev);
+    }
+
     @PostMapping("/transfer")
-    public ResponseEntity<String> transfer(@RequestBody TransferDTO transfer) {
-
-        System.out.println("Transfer"+transfer);
-        transakcijaService.transferIzmedjuNovcanika(transfer.getIzNovcanika(), transfer.getAsd(), transfer.getIznos());
-            return ResponseEntity.ok("Transfer uspešno izvršen");
-
+    @ResponseStatus(HttpStatus.CREATED)
+    public TransakcijaDto transfer(@AuthenticationPrincipal TrenutniKorisnik korisnik,
+                                   @Valid @RequestBody TransakcijaDto.TransferZahtev zahtev) {
+        return transakcijaService.transfer(korisnik.id(), zahtev);
     }
 
-    @GetMapping("/top10troskova")
-    public ResponseEntity<List<Transakcija>> top10troskova(@RequestParam LocalDate odDatuma,@RequestParam LocalDate doDatuma){
-        List<Transakcija> transakcije=transakcijaService.findTopTroskovi(odDatuma,doDatuma);
-        return ResponseEntity.ok(transakcije);
+    @PutMapping("/{id}")
+    public TransakcijaDto izmeni(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id,
+                                 @Valid @RequestBody TransakcijaDto.Zahtev zahtev) {
+        return transakcijaService.izmeni(id, korisnik.id(), zahtev);
     }
 
-
-    //pregled za korisnika njegovi dnevni mesecni nedeljni i godisnji troskovi
-    @GetMapping("/dnevni")
-    public List<Transakcija> dnevniPregled(
-            @RequestParam String datum,                  // yyyy-MM-dd
-            @RequestParam(required = false) String tip,   // PRIHOD / TROSAK / null = oba
-            Authentication authentication
-    ) {
-        String username = authentication.getName();
-        Korisnik korisnik = korisnikService.getKorisnickoIme(username);
-        Long korisnikId = korisnik.getId();
-
-        LocalDate localDate = LocalDate.parse(datum);
-
-        if(tip == null) {
-            List<Transakcija> prihodi = transakcijaService.dnevniPrihodi(korisnikId, localDate);
-            List<Transakcija> troskovi = transakcijaService.dnevniTroskovi(korisnikId, localDate);
-            prihodi.addAll(troskovi);
-            return prihodi;
-        }
-
-        return tip.equalsIgnoreCase("PRIHOD")
-                ? transakcijaService.dnevniPrihodi(korisnikId, localDate)
-                : transakcijaService.dnevniTroskovi(korisnikId, localDate);
+    /** Ukljucivanje/iskljucivanje ponavljanja: {"aktivno": false} */
+    @PutMapping("/{id}/ponavljanje")
+    public TransakcijaDto ponavljanje(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id,
+                                      @Valid @RequestBody TransakcijaDto.PonavljanjeZahtev zahtev) {
+        return transakcijaService.postaviPonavljanje(id, korisnik.id(), zahtev);
     }
 
-    @GetMapping("/nedeljni")
-    public List<Transakcija> nedeljniPregled(
-            @RequestParam String start,
-            @RequestParam String end,// yyyy-MM-dd
-            @RequestParam(required = false) String tip,   // PRIHOD / TROSAK / null = oba
-            Authentication authentication
-    ) {
-        String username = authentication.getName();
-        Korisnik korisnik = korisnikService.getKorisnickoIme(username);
-        Long korisnikId = korisnik.getId();
-
-        LocalDate localDate1 = LocalDate.parse(start);
-        LocalDate localDate2 = LocalDate.parse(end);
-
-        if(tip == null) {
-            List<Transakcija> prihodi = transakcijaService.nedeljniPrihodi(korisnikId, localDate1, localDate2);
-            List<Transakcija> troskovi = transakcijaService.nedeljniTroskovi(korisnikId, localDate1,localDate2);
-            prihodi.addAll(troskovi);
-            return prihodi;
-        }
-
-        return tip.equalsIgnoreCase("PRIHOD")
-                ? transakcijaService.nedeljniPrihodi(korisnikId, localDate1,localDate2)
-                : transakcijaService.nedeljniTroskovi(korisnikId, localDate1,localDate2);
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void obrisi(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id) {
+        transakcijaService.obrisi(id, korisnik.id());
     }
-
-    @GetMapping("/mesecni")
-    public List<Transakcija> mesecniPregled(
-            @RequestParam String start,
-            @RequestParam String end,// yyyy-MM-dd
-            @RequestParam(required = false) String tip,   // PRIHOD / TROSAK / null = oba
-            Authentication authentication
-    ) {
-        String username = authentication.getName();
-        Korisnik korisnik = korisnikService.getKorisnickoIme(username);
-        Long korisnikId = korisnik.getId();
-
-        LocalDate localDate1 = LocalDate.parse(start);
-        LocalDate localDate2 = LocalDate.parse(end);
-
-        if(tip == null) {
-            List<Transakcija> prihodi = transakcijaService.mesecniPrihodi(korisnikId, localDate1, localDate2);
-            List<Transakcija> troskovi = transakcijaService.mesecniTroskovi(korisnikId, localDate1,localDate2);
-            prihodi.addAll(troskovi);
-            return prihodi;
-        }
-
-        return tip.equalsIgnoreCase("PRIHOD")
-                ? transakcijaService.mesecniPrihodi(korisnikId, localDate1,localDate2)
-                : transakcijaService.mesecniTroskovi(korisnikId, localDate1,localDate2);
-    }
-
-    @GetMapping("/godisnji")
-    public List<Transakcija> godisnjiPregled(
-            @RequestParam String start,
-            @RequestParam String end,// yyyy-MM-dd
-            @RequestParam(required = false) String tip,   // PRIHOD / TROSAK / null = oba
-            Authentication authentication
-    ) {
-        String username = authentication.getName();
-        Korisnik korisnik = korisnikService.getKorisnickoIme(username);
-        Long korisnikId = korisnik.getId();
-
-        LocalDate localDate1 = LocalDate.parse(start);
-        LocalDate localDate2 = LocalDate.parse(end);
-
-        if(tip == null) {
-            List<Transakcija> prihodi = transakcijaService.godisnjiPrihodi(korisnikId, localDate1, localDate2);
-            List<Transakcija> troskovi = transakcijaService.godisnjiTroskovi(korisnikId, localDate1,localDate2);
-            prihodi.addAll(troskovi);
-            return prihodi;
-        }
-
-        return tip.equalsIgnoreCase("PRIHOD")
-                ? transakcijaService.godisnjiPrihodi(korisnikId, localDate1,localDate2)
-                : transakcijaService.godisnjiTroskovi(korisnikId, localDate1,localDate2);
-    }
-
-
-
-
-
 }

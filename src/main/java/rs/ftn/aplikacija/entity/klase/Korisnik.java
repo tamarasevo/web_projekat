@@ -1,88 +1,69 @@
 package rs.ftn.aplikacija.entity.klase;
 
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import rs.ftn.aplikacija.entity.klase.enums.Uloga;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
 @Getter
-@Entity
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
+@Entity
 public class Korisnik {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false)
     private String ime;
+
+    @Column(nullable = false)
     private String prezime;
-    private String korisnickoIme; // jedinstveno
-    private String mejl;          // jedinstveno
-    private String lozinkaHash;   // heširana lozinka
+
+    @Column(nullable = false, unique = true)
+    private String korisnickoIme;
+
+    @Column(nullable = false, unique = true)
+    private String mejl;
+
+    @Column(nullable = false)
+    private String lozinkaHash;     // BCrypt hes
+
     private LocalDate datumRodjenja;
 
     @Enumerated(EnumType.STRING)
-    private Uloga uloga;         // "Korisnik" ili "Administrator"
+    @Column(nullable = false)
+    private Uloga uloga = Uloga.KORISNIK;
 
-    private String profilnaSlika; // putanja do slike
+    private String profilnaSlika;   // putanja do slike
+
+    /** Podrazumevana valuta - u njoj se prikazuju ukupno stanje i statistika. */
+    @ManyToOne
+    private Valuta valuta;
+
+    @Column(nullable = false)
     private LocalDate datumRegistracije;
+
+    /** Koristi se za broj aktivnih korisnika na admin dashboardu. */
+    private LocalDateTime poslednjaAktivnost;
+
     private boolean blokiran;
 
-    private LocalDate datumPoslednjegLogovanja;
+    @OneToMany(mappedBy = "korisnik")
+    private Set<Novcanik> novcanici = new HashSet<>();
 
-    private String valuta;
+    @OneToMany(mappedBy = "korisnik")
+    private Set<Transakcija> transakcije = new HashSet<>();
 
+    @OneToMany(mappedBy = "korisnik")
+    private Set<Kategorija> kategorije = new HashSet<>();
 
-    //da li nam je uopste potrebna valuta ako se ona
-    //vec nalazi u novcaniku
-    //nije potrebna ali uz ovu antonaciju nema konflikta
-   /* @ManyToOne
-    private Valuta valuta;   */     // podrazumevana valuta
-
-
-    //Kornisnik moze da ima vise novcanika i pravimo set novcanika
-    @OneToMany(mappedBy="korisnik")
-    @JsonManagedReference
-    private Set<Novcanik> novcanici= new HashSet<>();
-
-    @OneToMany(mappedBy="korisnik")
-    @JsonManagedReference
-    private Set<Transakcija> transakcije=new HashSet<>();
-
-    @OneToMany(mappedBy="korisnik")
-    @JsonManagedReference
-    private Set<Kategorija> kategorija=new HashSet<>();
-
-    @OneToMany(mappedBy="korisnik")
-    @JsonManagedReference
-    private Set<Goal> stednja=new HashSet<>();
-
-
-
-
-    public Korisnik(String ime, String prezime, String korisnickoIme, String mejl, String lozinkaHash,
-                    LocalDate datumRodjenja, Uloga uloga, String profilnaSlika, String valuta,
-                    LocalDate datumRegistracije, boolean blokiran) {
-        this.ime = ime;
-        this.prezime = prezime;
-        this.korisnickoIme = korisnickoIme;
-        this.mejl = mejl;
-        this.lozinkaHash = lozinkaHash;
-        this.datumRodjenja = datumRodjenja;
-        this.uloga = uloga;
-        this.profilnaSlika = profilnaSlika;
-        this.valuta = valuta;
-        this.datumRegistracije = datumRegistracije;
-        this.blokiran = blokiran;
-    }
-
-
+    @OneToMany(mappedBy = "korisnik")
+    private Set<Goal> ciljevi = new HashSet<>();
 }

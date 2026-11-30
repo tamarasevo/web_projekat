@@ -1,61 +1,64 @@
 package rs.ftn.aplikacija.controller;
 
-import jakarta.servlet.http.Cookie;
-import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import rs.ftn.aplikacija.dto.LoginRequest;
-import rs.ftn.aplikacija.entity.klase.Korisnik;
-import rs.ftn.aplikacija.service.KorisnikService;
-import rs.ftn.aplikacija.config.JwtUtil;
+import rs.ftn.aplikacija.dto.AuthDto;
+import rs.ftn.aplikacija.security.JwtFilter;
+import rs.ftn.aplikacija.security.JwtService;
+import rs.ftn.aplikacija.service.AuthService;
 
+import java.time.Duration;
+
+/**
+ * Registracija, prijava i odjava. Token se vraca u telu odgovora (za "Authorization: Bearer ...")
+ * i u HttpOnly kolacicu "token" - frontend moze da koristi bilo koji nacin.
+ */
 @RestController
-@RequestMapping("/auth")
+@RequestMapping("/api/auth")
 public class AuthController {
 
-    private final KorisnikService korisnikService;
+    private final AuthService authService;
+    private final JwtService jwtService;
 
-    public AuthController(KorisnikService korisnikService) {
-        this.korisnikService = korisnikService;
+    public AuthController(AuthService authService, JwtService jwtService) {
+        this.authService = authService;
+        this.jwtService = jwtService;
     }
 
-    @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest login, HttpServletResponse response) {
-        Korisnik korisnik = korisnikService.findByKorisnickoIme(login.getKorisnickoIme());
-        if (korisnik == null || !korisnik.getLozinkaHash().equals(login.getLozinka())) {
-            return ResponseEntity.status(401).build();
-        }
-
-        String token = JwtUtil.generateToken(korisnik.getId(), korisnik.getUloga().name());
-
-        // Dodaj token u cookie
-        Cookie cookie = new Cookie("token", token);
-        cookie.setHttpOnly(true); // sigurnije
-        cookie.setPath("/");
-        cookie.setMaxAge(24 * 60 * 60);     // 1 dan
-        response.addCookie(cookie);
-
-        return ResponseEntity.ok(korisnik);
+    @PostMapping("/registracija")
+    public ResponseEntity<AuthDto.AuthOdgovor> registracija(@Valid @RequestBody AuthDto.RegistracijaZahtev zahtev) {
+        AuthDto.AuthOdgovor odgovor = authService.registracija(zahtev);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.SET_COOKIE, kolacic(odgovor.token(), Duration.ofMillis(jwtService.getTrajanjeMs())))
+                .body(odgovor);
     }
 
-
-    @PostMapping("/logout")
-    public ResponseEntity<?> logout(HttpServletResponse response) {
-        Cookie cookie = new Cookie("token", null);
-        cookie.setPath("/");
-        cookie.setMaxAge(0);
-        response.addCookie(cookie);
-        return ResponseEntity.ok("Izlogovan");
+    @PostMapping("/prijava")
+    public ResponseEntity<AuthDto.AuthOdgovor> prijava(@Valid @RequestBody AuthDto.PrijavaZahtev zahtev) {
+        AuthDto.AuthOdgovor odgovor = authService.prijava(zahtev);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, kolacic(odgovor.token(), Duration.ofMillis(jwtService.getTrajanjeMs())))
+                .body(odgovor);
     }
 
-    @GetMapping("/check")
-    public ResponseEntity<?> checkAuth(@CookieValue(value = "token", required = false) String token) {
-        if (token != null && token.equals("dummy-jwt-token")) {
-            return ResponseEntity.ok("ulogovan");
-        } else {
-            return ResponseEntity.status(401).body("nije ulogovan");
-        }
+    @PostMapping("/odjava")
+    public ResponseEntity<Void> odjava() {
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, kolacic("", Duration.ZERO))
+                .build();
+    }
+
+    private String kolacic(String token, Duration trajanje) {
+        return ResponseCookie.from(JwtFilter.COOKIE, token)
+                .httpOnly(true)
+                .path("/")
+                .sameSite("Lax")
+                .maxAge(trajanje)
+                .build()
+                .toString();
     }
 }
-
-

@@ -1,70 +1,54 @@
 package rs.ftn.aplikacija.entity.klase;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
 @Getter
-@Entity
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
+@Entity
 public class Novcanik {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false)
     private String naziv;
-    private BigDecimal pocetnoStanje;
-    private BigDecimal trenutnoStanje;
-    private LocalDateTime datumKreiranja;
-    private boolean stedni;
-    //po defalutu mora biti false
-    private boolean arhiviran=false;
 
-    //veza, jedna valuta moze biti u vise novcanika
-    @ManyToOne(cascade = CascadeType.PERSIST)
-    @JoinColumn(name = "valuta_id")
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal pocetnoStanje = BigDecimal.ZERO;
+
+    /** Azurira se nakon svake transakcije. */
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal trenutnoStanje = BigDecimal.ZERO;
+
+    @Column(nullable = false)
+    private LocalDate datumKreiranja;
+
+    private boolean stedni;
+    private boolean arhiviran;
+
+    @ManyToOne(optional = false)
     private Valuta valuta;
 
-
-    //jedan korisnik moze imati vise novcanika
-    @ManyToOne
-    @JsonBackReference
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
     private Korisnik korisnik;
 
-    @OneToMany(mappedBy="novcanik", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference
-    private Set<Transakcija> transakcije=new HashSet<>();
+    @OneToMany(mappedBy = "novcanik")
+    private Set<Transakcija> transakcije = new HashSet<>();
 
-    //ovo am ne treba jer imam jedan cilj po novcaniku
-    //videti da li da bude set ili lista
-   /* @OneToMany(mappedBy = "novcanik")
-    private Set<Goal> stednja=new HashSet<>();*/
+    /** Dolazni transferi sa drugih novcanika. */
+    @OneToMany(mappedBy = "ciljniNovcanik")
+    private Set<Transakcija> dolazniTransferi = new HashSet<>();
 
-
-     public Novcanik(String naziv, BigDecimal pocetnoStanje,BigDecimal trenutnoStanje,Valuta valuta, LocalDate datumKreiranja,
-                    Korisnik korisnik, boolean stedni, boolean arhiviran) {
-        this.naziv = naziv;
-        this.pocetnoStanje = pocetnoStanje;
-        this.trenutnoStanje = trenutnoStanje;
-        this.valuta = valuta;
-        this.datumKreiranja = datumKreiranja.atStartOfDay();
-        this.korisnik = korisnik;
-        this.stedni = stedni;
-        this.arhiviran = arhiviran;
+    public void promeniStanje(BigDecimal promena) {
+        this.trenutnoStanje = this.trenutnoStanje.add(promena);
     }
-
-
 }

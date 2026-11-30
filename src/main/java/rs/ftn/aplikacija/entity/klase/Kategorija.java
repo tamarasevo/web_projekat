@@ -1,54 +1,51 @@
 package rs.ftn.aplikacija.entity.klase;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
-import rs.ftn.aplikacija.entity.klase.enums.Tip;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import rs.ftn.aplikacija.entity.klase.enums.Tip;
 
 import java.util.HashSet;
 import java.util.Set;
 
+/**
+ * korisnik == null  -> globalni sablon koji odrzava administrator; kopira se svakom NOVOM korisniku
+ *                      (samo ako je aktivna).
+ * korisnik != null  -> kategorija pripada korisniku. predefinisan = true znaci da je nastala
+ *                      kopiranjem sablona, pa njene izmene vidi samo taj korisnik.
+ */
 @Getter
-@Entity
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
+@Entity
 public class Kategorija {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-
+    @Column(nullable = false)
     private String naziv;
 
     @Enumerated(EnumType.STRING)
-    private Tip tip;
+    @Column(nullable = false)
+    private Tip tip;                // PRIHOD ili TROSAK
 
-    private boolean predefinisan; // da li je podrazumevana ili mora rucno od svakog korisnika
-    private boolean aktivna;
+    private boolean predefinisan;
 
-    //veza sa transakcijama
-    @OneToMany(mappedBy="kategorije", cascade = CascadeType.ALL)
-    @JsonManagedReference
-    private Set<Transakcija> transakcije=new HashSet<>();
+    /** Samo za globalne sablone: neaktivne novi korisnici ne dobijaju. */
+    private boolean aktivna = true;
 
-    //veza sa korisnikom
-    @ManyToOne
-    @JsonBackReference
+    @ManyToOne(fetch = FetchType.LAZY)
     private Korisnik korisnik;
 
+    @OneToMany(mappedBy = "kategorija")
+    private Set<Transakcija> transakcije = new HashSet<>();
 
-
-     public Kategorija(String naziv, Tip tip, boolean predefinisan,Korisnik korisnik) {
-            this.naziv = naziv;
-            this.tip = tip;
-            this.predefinisan = predefinisan;
-            this.korisnik = korisnik;
-
+    public Kategorija(String naziv, Tip tip, boolean predefinisan, Korisnik korisnik) {
+        this.naziv = naziv;
+        this.tip = tip;
+        this.predefinisan = predefinisan;
+        this.korisnik = korisnik;
     }
-
 }

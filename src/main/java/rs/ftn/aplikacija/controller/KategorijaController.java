@@ -1,17 +1,19 @@
 package rs.ftn.aplikacija.controller;
 
-
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import rs.ftn.aplikacija.dto.KategorijaDTO;
-import rs.ftn.aplikacija.entity.klase.Kategorija;
+import rs.ftn.aplikacija.dto.KategorijaDto;
+import rs.ftn.aplikacija.entity.klase.enums.Tip;
+import rs.ftn.aplikacija.security.TrenutniKorisnik;
 import rs.ftn.aplikacija.service.KategorijaService;
 
-import java.util.ArrayList;
 import java.util.List;
 
+/** Kategorije prijavljenog korisnika (2.4): njegove sopstvene + njegove kopije predefinisanih. */
 @RestController
+@RequestMapping("/api/kategorije")
 public class KategorijaController {
 
     private final KategorijaService kategorijaService;
@@ -20,37 +22,28 @@ public class KategorijaController {
         this.kategorijaService = kategorijaService;
     }
 
-    //pregledh svih kategorija
-    @GetMapping("/korisnik/{korisnikId}")
-    public ResponseEntity<List<Kategorija>>pregledSvihKategorija(@PathVariable Long korisnikId){
-        List<Kategorija> pregledSvihKategorija = kategorijaService.pregledSveKategorije(korisnikId);
-        return ResponseEntity.ok(pregledSvihKategorija);
+    @GetMapping
+    public List<KategorijaDto> lista(@AuthenticationPrincipal TrenutniKorisnik korisnik,
+                                     @RequestParam(required = false) Tip tip) {
+        return kategorijaService.mojeKategorije(korisnik.id(), tip);
     }
 
-    //pregled sopstvenih kategorija
-    @GetMapping("/korisnik/{korisnikId}/sopstvene")
-    public ResponseEntity<List<Kategorija>>pregledSopstvenihKategorija(@PathVariable Long korisnikId){
-        List<Kategorija> sopstveneKategorije=kategorijaService.pregledSopstvenihKategorija(korisnikId);
-        return ResponseEntity.ok(sopstveneKategorije);
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public KategorijaDto kreiraj(@AuthenticationPrincipal TrenutniKorisnik korisnik,
+                                 @Valid @RequestBody KategorijaDto.Zahtev zahtev) {
+        return kategorijaService.kreiraj(korisnik.id(), zahtev);
     }
 
-    //dodavanje kategorije
-    @PostMapping("/korisnik/{korisnikId}/dodaj")
-    public ResponseEntity<Kategorija> dodajKategoriju(@PathVariable Long korisnikId,@RequestBody KategorijaDTO kategorija){
-        Kategorija nova=kategorijaService.dodajKategoriju(kategorija,korisnikId);
-        return ResponseEntity.ok(nova);
+    @PutMapping("/{id}")
+    public KategorijaDto izmeni(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id,
+                                @Valid @RequestBody KategorijaDto.Zahtev zahtev) {
+        return kategorijaService.izmeni(id, korisnik.id(), zahtev);
     }
 
-    //brisanje kategorija
-    @DeleteMapping("/{kategorijaId}/obrisi")
-    public ResponseEntity<Kategorija> obrisi(@PathVariable Long kategorijaId){
-        Kategorija obrisi=kategorijaService.getByKategorijaId(kategorijaId);
-        if(obrisi==null){
-            return ResponseEntity.notFound().build();
-        }
-        kategorijaService.delete(obrisi);
-        return ResponseEntity.noContent().build();
-
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void obrisi(@AuthenticationPrincipal TrenutniKorisnik korisnik, @PathVariable Long id) {
+        kategorijaService.obrisi(id, korisnik.id());
     }
-
 }
