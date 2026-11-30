@@ -39,7 +39,7 @@ Konverzija: `iznos / vrednostIz * vrednostU`, npr. 1 EUR → 117.20 RSD.
 
 ## Endpointi
 
-### Javno (1)
+### Javno 
 | Metoda | Putanja | Opis |
 |---|---|---|
 | GET | `/api/javno/broj-korisnika` | `{brojKorisnika}` |
@@ -48,14 +48,14 @@ Konverzija: `iznos / vrednostIz * vrednostU`, npr. 1 EUR → 117.20 RSD.
 | POST | `/api/auth/prijava` | `{korisnickoIme (ili mejl), lozinka}` |
 | POST | `/api/auth/odjava` | briše kolačić |
 
-### Profil (2.7)
+### Profil 
 | Metoda | Putanja | Opis |
 |---|---|---|
 | GET / PUT | `/api/profil` | pregled / izmena `{ime, prezime, korisnickoIme, mejl, datumRodjenja, valutaId}` |
 | PUT | `/api/profil/lozinka` | `{staraLozinka, novaLozinka}` |
 | POST | `/api/profil/slika` | multipart, polje `slika`; slika je zatim dostupna na `/uploads/profilne/...` |
 
-### Novčanici (2.1)
+### Novčanici 
 | Metoda | Putanja | Opis |
 |---|---|---|
 | GET | `/api/novcanici?arhiviran=false` | lista (bez parametra → svi) |
@@ -66,7 +66,7 @@ Konverzija: `iznos / vrednostIz * vrednostU`, npr. 1 EUR → 117.20 RSD.
 | DELETE | `/api/novcanici/{id}` | brisanje (zajedno sa transakcijama) |
 | PUT | `/api/novcanici/{id}/arhiviraj`, `/aktiviraj` | arhiviranje |
 
-### Transakcije (2.2, 2.3)
+### Transakcije
 | Metoda | Putanja | Opis |
 |---|---|---|
 | GET | `/api/transakcije` | filteri, sortiranje, paginacija (vidi dole) |
@@ -88,7 +88,7 @@ Pregled po periodu: `period=DAN|NEDELJA|MESEC|KVARTAL|GODINA&datum=2025-03-15`.
 Sortiranje: `sortiraj=datum|iznos&smer=asc|desc`. Paginacija: `stranica=0&velicina=20`.
 Odgovor: `{sadrzaj, stranica, velicina, ukupnoElemenata, ukupnoStranica}`.
 
-### Kategorije (2.4)
+### Kategorije
 | Metoda | Putanja | Opis |
 |---|---|---|
 | GET | `/api/kategorije?tip=TROSAK` | kategorije korisnika |
@@ -98,7 +98,7 @@ Odgovor: `{sadrzaj, stranica, velicina, ukupnoElemenata, ukupnoStranica}`.
 Svaki novi korisnik dobija sopstvene kopije aktivnih predefinisanih kategorija. Zato izmene
 vidi samo on, i nijedan korisnik ne može da promeni globalnu kategoriju.
 
-### Ciljevi štednje (2.5)
+### Ciljevi štednje
 | Metoda | Putanja | Opis |
 |---|---|---|
 | GET | `/api/ciljevi`, `/api/ciljevi/{id}` | cilj sa procentom, preostalim iznosom i potrebnom mesečnom uplatom |
@@ -108,7 +108,7 @@ vidi samo on, i nijedan korisnik ne može da promeni globalnu kategoriju.
 
 Uplata na cilj je obična transakcija: PRIHOD na štedni novčanik ili transfer na njega.
 
-### Statistika (2.6)
+### Statistika 
 Svi endpointi primaju iste filtere kao lista transakcija.
 
 | Metoda | Putanja | Opis |
@@ -118,7 +118,7 @@ Svi endpointi primaju iste filtere kao lista transakcija.
 | GET | `/api/statistika/top-troskovi` | top 10 troškova |
 | GET | `/api/statistika/stanje` | ukupno i pojedinačno stanje |
 
-### Administrator (3), samo uloga ADMINISTRATOR
+### Administrator, samo uloga ADMINISTRATOR
 | Metoda | Putanja | Opis |
 |---|---|---|
 | GET | `/api/admin/korisnici?pretraga=` | lista korisnika |
