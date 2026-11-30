@@ -31,3 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Lokalni podaci aplikacije ###
+data/
+uploads/

@@ -1,54 +1,35 @@
 package rs.ftn.aplikacija.entity.klase;
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.Set;
 
 @Getter
-@Entity
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
+@Entity
 public class Valuta {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    private String naziv;  // RSD, EUR, USD
-    private double vrednost; // u odnosu na EUR
+    @Column(nullable = false, unique = true, length = 10)
+    private String naziv;           // RSD, EUR, USD...
 
-    //jer imamo vec u novcaniku ManyToOne i moramo povezati
-    @OneToMany(mappedBy="valuta")
+    /** Koliko jedinica ove valute vredi 1 EUR (EUR = 1, RSD = 117.2, USD = 1.08...). */
+    @Column(nullable = false, precision = 19, scale = 6)
+    private BigDecimal vrednost;
+
+    @OneToMany(mappedBy = "valuta")
     private Set<Novcanik> novcanici = new HashSet<>();
-    //proveriti zasto ovo hoce da inicijaizuju u konstrukotru
 
-   public Valuta(String naziv, double vrednost) {
+    public Valuta(String naziv, BigDecimal vrednost) {
         this.naziv = naziv;
         this.vrednost = vrednost;
-
     }
-
-  /*  public String getNaziv() {
-        return naziv;
-    }
-
-    public double getVrednost() {
-        return vrednost;
-    }
-
-    public void setNaziv(String naziv) {
-        this.naziv = naziv;
-    }
-
-    public void setVrednost(double vrednost) {
-        this.vrednost = vrednost;
-    }*/
-
-
 }
-

@@ -1,109 +1,79 @@
 package rs.ftn.aplikacija.entity.klase;
 
-
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import rs.ftn.aplikacija.entity.klase.enums.Tip;
+import rs.ftn.aplikacija.entity.klase.enums.Ucestalost;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Getter
-@Entity
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
+@Entity
 public class Transakcija {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false)
     private String naziv;
+
+    /** Uvek pozitivan iznos u valuti novcanika; smer odredjuje tip. */
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal iznos;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private Tip tip;
+
+    @Column(nullable = false)
     private LocalDate datumTransakcije;
+
+    /** Tacan trenutak unosa (za "top 10 transakcija u poslednja 2 minuta"). */
+    @Column(nullable = false)
+    private LocalDateTime datumKreiranja;
+
+    // --- ponavljanje ---
     private boolean ponavljajuca;
 
+    @Enumerated(EnumType.STRING)
+    private Ucestalost ucestalost;
 
-    //MORAMO ZA SVE KLASE IMATI SUPROTNU POVEZANOST @OneToMany
-    //1 transakcija spada u 1 kategorija, ali u 1 kategoriju
-    //moze spadati vise transakcija
-    @ManyToOne
-    private Kategorija kategorije;
+    /** Ponavljanje se moze iskljuciti bez brisanja transakcije. */
+    private boolean ponavljanjeAktivno;
 
-    //1 nocanik, 1 korisnik, ali korisnik ima vise novcanika
-    @ManyToOne
+    private LocalDate sledeceIzvrsavanje;
+
+    /** Za automatski generisane transakcije: ponavljajuca transakcija iz koje su nastale. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Transakcija izvornaTransakcija;
+
+    // --- veze ---
+    /** Null kod transfera. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Kategorija kategorija;
+
+    /** Kod transfera: novcanik SA kog se prebacuje. */
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
     private Novcanik novcanik;
 
-    //1 transakcija 1 korisnik, ali 1 korisnik moze imati vise transakcija
-    @ManyToOne
+    /** Samo kod transfera: novcanik NA koji se prebacuje. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Novcanik ciljniNovcanik;
+
+    /** Samo kod transfera: iznos preracunat u valutu ciljnog novcanika. */
+    @Column(precision = 19, scale = 2)
+    private BigDecimal konvertovaniIznos;
+
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
     private Korisnik korisnik;
 
-    public Transakcija(String naziv, BigDecimal iznos, Tip tip,boolean ponavljajuca,LocalDate datumTransakcije) {
-        this.naziv = naziv;
-        this.iznos = iznos;
-        this.tip = tip;
-        this.datumTransakcije = LocalDate.now();
-        this.ponavljajuca = ponavljajuca;
+    public boolean jeTransfer() {
+        return tip == Tip.TRANSFER;
     }
-
-    //GETERI I SETERI
-/*    public String getNaziv() {
-        return naziv;
-    }
-
-    public void setNaziv(String naziv) {
-        this.naziv = naziv;
-    }
-
-    public BigDecimal getIznos() {
-        return iznos;
-    }
-
-    public void setIznos(BigDecimal iznos) {
-        this.iznos = iznos;
-    }
-
-    public Tip getTip() {
-        return tip;
-    }
-
-    public void setTip(Tip tip) {
-        this.tip = tip;
-    }
-
-    public boolean isPonavljajuca() {
-        return ponavljajuca;
-    }
-
-    public void setPonavljajuca(boolean ponavljajuca) {
-        this.ponavljajuca = ponavljajuca;
-    }
-
-    public Kategorija getKategorije() {
-        return kategorije;
-    }
-
-    public void setKategorije(Kategorija kategorije) {
-        this.kategorije = kategorije;
-    }
-
-    public Novcanik getNovcanik() {
-        return novcanik;
-    }
-
-    public void setNovcanik(Novcanik novcanik) {
-        this.novcanik = novcanik;
-    }
-
-    public Korisnik getKorisnik() {
-        return korisnik;
-    }
-
-    public void setKorisnik(Korisnik korisnik) {
-        this.korisnik = korisnik;
-    }*/
 }
