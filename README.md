@@ -1,6 +1,6 @@
-# Lične finansije – backend (Spring Boot)
+# Lične finansije 
 
-Bekend aplikacije za vođenje evidencije o prihodima, troškovima, novčanicima i ciljevima štednje.
+Aplikacija za vođenje evidencije o prihodima, troškovima, novčanicima i ciljevima štednje.
 
 ## Pokretanje
 
